@@ -1,0 +1,1133 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>2D 动态水面</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --panel: rgba(255, 255, 255, 0.95);
+        --panel-border: rgba(23, 52, 48, 0.16);
+        --ink: #173430;
+        --muted: #5b726d;
+        --accent: #0e7c86;
+        --accent-ink: #ffffff;
+        --chip: #eef4f1;
+        --chip-active: #0e7c86;
+        --track: #cfded9;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --panel: rgba(18, 30, 32, 0.95);
+          --panel-border: rgba(255, 255, 255, 0.16);
+          --ink: #e8f2ef;
+          --muted: #a7beb8;
+          --accent: #2aa7b4;
+          --chip: #22393c;
+          --chip-active: #177e8a;
+          --track: #33514f;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+        background: #79a85b;
+        color: var(--ink);
+      }
+      #scene {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .panel {
+        position: fixed;
+        left: 16px;
+        bottom: calc(16px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        width: min(384px, calc(100vw - 32px));
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 12px;
+        padding: 14px 16px 12px;
+        box-shadow: 0 10px 32px rgba(10, 40, 36, 0.22);
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+      .panel-head .kicker {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .panel-head .kicker span { color: var(--muted); font-weight: 400; }
+      button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid var(--panel-border);
+        background: var(--chip);
+        color: var(--ink);
+        border-radius: 8px;
+        min-height: 36px;
+        padding: 6px 12px;
+        font-size: 13px;
+        transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      button:hover { border-color: var(--accent); }
+      button:focus-visible, input:focus-visible, summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #pauseBtn { min-width: 76px; font-weight: 600; }
+      .views {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+      }
+      .views button { padding: 6px 2px; font-size: 12.5px; white-space: nowrap; }
+      .views button[aria-pressed="true"] {
+        background: var(--chip-active);
+        color: var(--accent-ink);
+        border-color: var(--chip-active);
+        font-weight: 600;
+      }
+      .view-desc {
+        margin: 9px 1px 4px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--muted);
+        min-height: 38px;
+      }
+      .slider-row {
+        display: grid;
+        grid-template-columns: 44px 1fr 40px;
+        align-items: center;
+        gap: 10px;
+        min-height: 36px;
+      }
+      .slider-row label { font-size: 13px; font-weight: 600; }
+      .slider-row output {
+        font-size: 12.5px;
+        color: var(--muted);
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 36px;
+        margin: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--track);
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 20px;
+        height: 20px;
+        margin-top: -8px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid #fff;
+        box-shadow: 0 1px 4px rgba(10, 40, 36, 0.35);
+      }
+      input[type="range"]::-moz-range-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--track);
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid #fff;
+        box-shadow: 0 1px 4px rgba(10, 40, 36, 0.35);
+      }
+      .toggles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .toggles button { font-size: 12.5px; padding: 6px 4px; }
+      .toggles button[aria-pressed="true"] {
+        background: var(--chip-active);
+        color: var(--accent-ink);
+        border-color: var(--chip-active);
+        font-weight: 600;
+      }
+      .status {
+        margin-top: 10px;
+        padding-top: 9px;
+        border-top: 1px solid var(--panel-border);
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      details { margin-top: 8px; }
+      summary {
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+        color: var(--accent);
+      }
+      details ul {
+        margin: 2px 0 4px;
+        padding-left: 18px;
+        font-size: 12.5px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+      details li::marker { color: var(--accent); }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 5;
+      }
+      .overlay .pill {
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 999px;
+        padding: 10px 20px;
+        font-size: 13.5px;
+        color: var(--ink);
+        box-shadow: 0 8px 24px rgba(10, 40, 36, 0.2);
+      }
+      .overlay[hidden] { display: none; }
+      @media (max-width: 640px) {
+        .panel {
+          left: 8px;
+          right: 8px;
+          width: auto;
+          bottom: calc(8px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+          padding: 11px 12px 9px;
+          max-height: 56dvh;
+        }
+        .view-desc { min-height: 0; font-size: 12px; line-height: 1.45; margin: 7px 1px 2px; }
+        .views button { font-size: 12px; }
+        .panel-head { margin-bottom: 7px; }
+        .slider-row { min-height: 32px; }
+        input[type="range"] { height: 32px; }
+        .toggles { margin-top: 5px; }
+        .status { margin-top: 7px; padding-top: 7px; }
+        details { margin-top: 4px; }
+        summary { min-height: 28px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="2D 动态水面演示：弯曲河流中水流沿河道流动，石块周围有泡沫"></canvas>
+
+    <div class="overlay" id="loading"><div class="pill">正在生成干河床与控制图…</div></div>
+    <div class="overlay" id="errorBox" hidden><div class="pill" id="errorText"></div></div>
+
+    <section class="panel" aria-label="水面控制面板">
+      <div class="panel-head">
+        <div class="kicker">动态水面 <span>· 单 Fragment Shader</span></div>
+        <button id="pauseBtn" type="button" aria-pressed="false">暂停</button>
+      </div>
+
+      <div class="views" role="group" aria-label="视图切换">
+        <button type="button" data-view="0" aria-pressed="true">成品</button>
+        <button type="button" data-view="1" aria-pressed="false">干河床</button>
+        <button type="button" data-view="2" aria-pressed="false">水深图</button>
+        <button type="button" data-view="3" aria-pressed="false">沿河坐标</button>
+        <button type="button" data-view="4" aria-pressed="false">岸线图</button>
+      </div>
+      <p class="view-desc" id="viewDesc"></p>
+
+      <div class="slider-row">
+        <label for="flowRange">流速</label>
+        <input id="flowRange" type="range" min="0" max="2.5" step="0.05" value="1" />
+        <output id="flowOut" for="flowRange">1.00×</output>
+      </div>
+      <div class="slider-row">
+        <label for="levelRange">水位</label>
+        <input id="levelRange" type="range" min="0.4" max="1.6" step="0.05" value="1" />
+        <output id="levelOut" for="levelRange">1.00×</output>
+      </div>
+      <div class="slider-row">
+        <label for="sparkleRange">波光</label>
+        <input id="sparkleRange" type="range" min="0" max="2" step="0.05" value="1" />
+        <output id="sparkleOut" for="sparkleRange">1.00×</output>
+      </div>
+
+      <div class="toggles">
+        <button id="lowResBtn" type="button" aria-pressed="false">0.35× 降分辨率渲染</button>
+        <button id="reuseBtn" type="button" aria-pressed="false">隔帧复用（30 Hz 水面）</button>
+      </div>
+
+      <div class="status">
+        <span id="rendererInfo">渲染器准备中…</span>
+        <span id="fpsInfo"></span>
+      </div>
+
+      <details>
+        <summary>这套水面怎么算的</summary>
+        <ul>
+          <li>控制图一张 RGBA 全装下：R = 沿河坐标，G = 横跨坐标，B = 水深，A = 到岸线/石块的距离。</li>
+          <li>流速按水深分 9 档，每档快 1.55 倍；档内纹理整体平移永不拉伸，档间交叉淡化藏接缝，近岸与石块迎流面花纹淡出。</li>
+          <li>双层噪声算法线倾斜，折射偏移河床采样点，水下石头随波晃动；水越深颜色越深、天空倒影越重。</li>
+          <li>三层波纹不同方向滑动、只取亮度峰值成阳光碎浪；Voronoi 焦散光网落在浅水河床；岸线距离描出泡沫白边。</li>
+          <li>移动端优化可开关对比：0.35× 降分辨率渲染、隔帧复用上一帧结果。</li>
+        </ul>
+      </details>
+    </section>
+
+    <script>
+      "use strict";
+
+      /* ============================================================
+         地图与控制图生成（1600×900，全部程序生成，无外部素材）
+         河道中心线 y = f(x) 正弦叠加，河宽随 x 变化，河里放椭圆石块。
+         干河床贴图：草地 / 沙岸 / 河床砂石 / 石块，平色 + 细微颗粒。
+         控制贴图 RGBA：R 沿河坐标（fract 周期） G 横跨坐标
+                         B 水深                 A 岸线距离
+         另生成一张 512×512 可平铺噪声贴图供波纹/折射复用。
+         ============================================================ */
+      var MAP_W = 1600, MAP_H = 900, ALONG_PERIOD = 256;
+
+      function mulberry32(seed) {
+        var a = seed >>> 0;
+        return function () {
+          a |= 0; a = (a + 0x6d2b79f5) | 0;
+          var t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      function hash2(x, y) {
+        var h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+      }
+      function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+      function smoothstep(a, b, v) {
+        var t = clamp((v - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      /* 粗粒度色块噪声（平色风格靠量化色阶，不用渐变） */
+      function makePatchGrid(cell, seed) {
+        var rng = mulberry32(seed);
+        var gw = Math.ceil(MAP_W / cell) + 2, gh = Math.ceil(MAP_H / cell) + 2;
+        var g = new Float32Array(gw * gh);
+        for (var i = 0; i < g.length; i++) g[i] = rng();
+        return { cell: cell, gw: gw, gh: gh, g: g };
+      }
+      function samplePatch(p, x, y) {
+        var fx = x / p.cell, fy = y / p.cell;
+        var ix = Math.floor(fx), iy = Math.floor(fy);
+        var tx = fx - ix, ty = fy - iy;
+        tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+        var x0 = clamp(ix, 0, p.gw - 1), x1 = clamp(ix + 1, 0, p.gw - 1);
+        var y0 = clamp(iy, 0, p.gh - 1), y1 = clamp(iy + 1, 0, p.gh - 1);
+        var a = p.g[y0 * p.gw + x0], b = p.g[y0 * p.gw + x1];
+        var c = p.g[y1 * p.gw + x0], d = p.g[y1 * p.gw + x1];
+        return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+      }
+
+      function centerYAt(x) {
+        return 450 + 160 * Math.sin(x * 0.0029 - 0.9) + 50 * Math.sin(x * 0.0062 + 0.8);
+      }
+      function halfWidthAt(x) {
+        return 112 + 34 * Math.sin(x * 0.0021 + 1.1) + 20 * Math.sin(x * 0.0053 + 0.4);
+      }
+
+      function generateMaps() {
+        var patch = makePatchGrid(46, 1234);
+        var patchFine = makePatchGrid(15, 987);
+
+        /* 逐列预计算：中心线、河宽（含岸线抖动）、切线方向、弧长 */
+        var cy = new Float32Array(MAP_W), hw = new Float32Array(MAP_W);
+        var sinT = new Float32Array(MAP_W), cosT = new Float32Array(MAP_W);
+        var arc = new Float32Array(MAP_W);
+        var x, y, i;
+        for (x = 0; x < MAP_W; x++) {
+          cy[x] = centerYAt(x);
+          hw[x] = halfWidthAt(x) + (samplePatch(patch, x, cy[x]) - 0.5) * 18;
+          var dydx = (centerYAt(x + 2) - centerYAt(x - 2)) / 4;
+          var len = Math.sqrt(1 + dydx * dydx);
+          cosT[x] = 1 / len; sinT[x] = dydx / len;
+          arc[x] = x === 0 ? 0 : arc[x - 1] + len;
+        }
+
+        /* 水中石块（椭圆障碍） */
+        var rockDefs = [
+          { x: 300, off: -0.35, rx: 46, ry: 30, rot: -0.30 },
+          { x: 565, off: 0.42, rx: 34, ry: 24, rot: 0.40 },
+          { x: 825, off: -0.15, rx: 58, ry: 36, rot: 0.15 },
+          { x: 1085, off: 0.38, rx: 40, ry: 27, rot: -0.45 },
+          { x: 1335, off: -0.40, rx: 50, ry: 32, rot: 0.30 },
+          { x: 1485, off: 0.25, rx: 30, ry: 21, rot: -0.20 }
+        ];
+        var rocks = rockDefs.map(function (r, idx) {
+          return {
+            cx: r.x, cy: cy[r.x] + r.off * hw[r.x],
+            rx: r.rx, ry: r.ry, seed: idx * 1.7 + 0.6,
+            cos: Math.cos(r.rot), sin: Math.sin(r.rot)
+          };
+        });
+
+        var bedCanvas = document.createElement("canvas");
+        bedCanvas.width = MAP_W; bedCanvas.height = MAP_H;
+        var ctrlCanvas = document.createElement("canvas");
+        ctrlCanvas.width = MAP_W; ctrlCanvas.height = MAP_H;
+        var bedCtx = bedCanvas.getContext("2d");
+        var ctrlCtx = ctrlCanvas.getContext("2d");
+        var bedImg = bedCtx.createImageData(MAP_W, MAP_H);
+        var ctrlImg = ctrlCtx.createImageData(MAP_W, MAP_H);
+        var bed = bedImg.data, ctrl = ctrlImg.data;
+
+        var grassCols = [[92, 144, 74], [102, 154, 82], [84, 136, 68]];
+        var sandCols = [[210, 184, 132], [198, 170, 118]];
+        var gravelCols = [[192, 174, 136], [178, 158, 120], [202, 186, 150]];
+
+        for (y = 0; y < MAP_H; y++) {
+          for (x = 0; x < MAP_W; x++) {
+            i = (y * MAP_W + x) * 4;
+            var dyC = y - cy[x];
+            /* 沿河坐标：把点投影到中心线切线/法线方向，拐弯自动转向 */
+            var alongDist = arc[x] + dyC * sinT[x];
+            var acrossDist = dyC * cosT[x];
+            var t = acrossDist / hw[x];
+            var at = Math.abs(t);
+            var inside = at < 1;
+
+            /* 水深：中心深、近岸浅，宽河段更深 */
+            var depth = 0;
+            if (inside) {
+              depth = Math.pow(Math.max(0, 1 - t * t), 0.62) * clamp(hw[x] / 135, 0.5, 1.05);
+              depth *= 0.92 + 0.16 * samplePatch(patchFine, x, y);
+              depth = clamp(depth, 0, 1);
+            }
+
+            /* 石块：内部水深为 0，周围一圈变浅 */
+            var minRockD = 1e9, nearRock = null, nearLocalX = 0, nearLocalY = 0;
+            for (var ri = 0; ri < rocks.length; ri++) {
+              var rock = rocks[ri];
+              var dx = x - rock.cx, dy = y - rock.cy;
+              if (dx > 130 || dx < -130 || dy > 130 || dy < -130) continue;
+              var lx = dx * rock.cos + dy * rock.sin;
+              var ly = -dx * rock.sin + dy * rock.cos;
+              var d = Math.sqrt((lx / rock.rx) * (lx / rock.rx) + (ly / rock.ry) * (ly / rock.ry));
+              var theta = Math.atan2(ly / rock.ry, lx / rock.rx);
+              d /= 1 + 0.10 * Math.sin(3 * theta + rock.seed) + 0.06 * Math.sin(7 * theta + rock.seed * 2.3);
+              if (d < minRockD) { minRockD = d; nearRock = rock; nearLocalX = lx; nearLocalY = ly; }
+            }
+            var inRock = minRockD < 1;
+            if (inRock) depth = 0;
+            else if (minRockD < 1.5) depth *= smoothstep(1, 1.45, minRockD);
+
+            /* 岸线距离：到河岸或石块边缘的较小者，归一化到 64px */
+            var shorePx = inside ? (1 - at) * hw[x] : 0;
+            if (nearRock && !inRock) {
+              var rockDistPx = (minRockD - 1) * Math.min(nearRock.rx, nearRock.ry);
+              if (rockDistPx < shorePx) shorePx = rockDistPx;
+            }
+            if (inRock || !inside) shorePx = 0;
+
+            ctrl[i] = Math.round(((alongDist / ALONG_PERIOD) % 1 + 1) % 1 * 255);
+            ctrl[i + 1] = Math.round(clamp((t + 1) / 2, 0, 1) * 255);
+            ctrl[i + 2] = Math.round(depth * 255);
+            ctrl[i + 3] = Math.round(clamp(shorePx / 64, 0, 1) * 255);
+
+            /* ---- 干河床上色（平色 + 颗粒） ---- */
+            var p = samplePatch(patch, x, y);
+            var pf = samplePatch(patchFine, x, y);
+            var grain = (hash2(x, y) - 0.5) * 13;
+            var col;
+            if (inRock) {
+              var base = 130 + pf * 30 + grain;
+              base += clamp((-nearLocalY / nearRock.ry) * 11 + (-nearLocalX / nearRock.rx) * 6, -15, 17);
+              if (minRockD > 0.92) base *= 0.74;                     /* 描边 */
+              if (hash2(x >> 1, y >> 1) > 0.94) base -= 22;          /* 斑点 */
+              if (hash2(x >> 2, y >> 2) > 0.965) base -= 16;         /* 裂纹 */
+              col = [base, base + 2, base + 5];
+            } else if (inside) {
+              col = gravelCols[pf < 0.36 ? 0 : pf < 0.64 ? 1 : 2].slice();
+              /* 河床卵石 */
+              var cellX = Math.floor(x / 11), cellY = Math.floor(y / 9);
+              var ch = hash2(cellX, cellY);
+              if (ch > 0.68) {
+                var ex = (x % 11 - 5) / 4.2, ey = (y % 9 - 4) / 3.1;
+                if (ex * ex + ey * ey < 1) {
+                  var shade = 118 + ch * 55;
+                  col = [shade, shade - 4, shade - 14];
+                }
+              }
+              if (hash2(x, y) > 0.965) { col[0] -= 34; col[1] -= 32; col[2] -= 28; }
+              var darken = 1 - 0.13 * depth;                          /* 深处河床略暗 */
+              if (at > 0.93) darken *= 0.92;                          /* 湿沙边 */
+              col[0] *= darken; col[1] *= darken; col[2] *= darken;
+            } else {
+              var outsideDist = (at - 1) * hw[x];
+              var sandReach = 13 + p * 11;
+              if (outsideDist < sandReach) {
+                col = sandCols[pf < 0.5 ? 0 : 1].slice();
+                if (hash2(x, y) > 0.97) { col[0] -= 30; col[1] -= 28; col[2] -= 22; }
+              } else {
+                col = grassCols[p < 0.38 ? 0 : p < 0.64 ? 1 : 2].slice();
+                if (hash2(x >> 1, y >> 1) > 0.93) { col[0] -= 16; col[1] -= 14; col[2] -= 10; }
+                if (hash2(Math.floor(x / 3), Math.floor(y / 3)) > 0.9992) {
+                  col = hash2(x, y) > 0.5 ? [240, 236, 210] : [236, 205, 110]; /* 野花 */
+                }
+              }
+            }
+            if (!inRock && minRockD < 1.18) {                          /* 石块湿润环 */
+              col[0] *= 0.88; col[1] *= 0.88; col[2] *= 0.88;
+            }
+            bed[i] = clamp(col[0] + grain, 0, 255);
+            bed[i + 1] = clamp(col[1] + grain, 0, 255);
+            bed[i + 2] = clamp(col[2] + grain, 0, 255);
+            bed[i + 3] = 255;
+          }
+        }
+        bedCtx.putImageData(bedImg, 0, 0);
+        ctrlCtx.putImageData(ctrlImg, 0, 0);
+
+        /* 岸边树木与灌木（俯视平色圆冠，只画在干河床上） */
+        var rng = mulberry32(20261211);
+        var trees = [];
+        for (var attempt = 0; attempt < 260 && trees.length < 30; attempt++) {
+          var tx = 40 + rng() * (MAP_W - 80);
+          var ty = 40 + rng() * (MAP_H - 80);
+          var xi = Math.floor(tx);
+          if (Math.abs(ty - cy[xi]) < hw[xi] + 58) continue;
+          var ok = true;
+          for (var ti = 0; ti < trees.length; ti++) {
+            var ddx = tx - trees[ti].x, ddy = ty - trees[ti].y;
+            if (ddx * ddx + ddy * ddy < 70 * 70) { ok = false; break; }
+          }
+          if (ok) trees.push({ x: tx, y: ty, r: 20 + rng() * 17 });
+        }
+        trees.forEach(function (tree) {
+          bedCtx.fillStyle = "rgba(46,84,44,0.35)";
+          bedCtx.beginPath();
+          bedCtx.ellipse(tree.x + 7, tree.y + 9, tree.r, tree.r * 0.82, 0, 0, Math.PI * 2);
+          bedCtx.fill();
+          bedCtx.fillStyle = "#4c7d46";
+          bedCtx.beginPath(); bedCtx.arc(tree.x, tree.y, tree.r, 0, Math.PI * 2); bedCtx.fill();
+          bedCtx.fillStyle = "#5d9153";
+          bedCtx.beginPath();
+          bedCtx.arc(tree.x - tree.r * 0.32, tree.y - tree.r * 0.3, tree.r * 0.62, 0, Math.PI * 2);
+          bedCtx.fill();
+          bedCtx.fillStyle = "#6fa45f";
+          bedCtx.beginPath();
+          bedCtx.arc(tree.x - tree.r * 0.45, tree.y - tree.r * 0.45, tree.r * 0.34, 0, Math.PI * 2);
+          bedCtx.fill();
+        });
+        for (var b = 0; b < 90; b++) {
+          var bx = 24 + rng() * (MAP_W - 48);
+          var by = 24 + rng() * (MAP_H - 48);
+          var bxi = Math.floor(bx);
+          var distBank = Math.abs(by - cy[bxi]) - hw[bxi];
+          if (distBank < 34 || distBank > 84) continue;
+          var br = 9 + rng() * 7;
+          bedCtx.fillStyle = "#59884e";
+          bedCtx.beginPath(); bedCtx.arc(bx, by, br, 0, Math.PI * 2); bedCtx.fill();
+          bedCtx.fillStyle = "#6b9c5c";
+          bedCtx.beginPath(); bedCtx.arc(bx - br * 0.3, by - br * 0.3, br * 0.6, 0, Math.PI * 2); bedCtx.fill();
+        }
+
+        return { bed: bedCanvas, control: ctrlCanvas };
+      }
+
+      /* 512×512 可平铺噪声：三通道独立 fbm，整条河流复用一张 */
+      function generateNoise() {
+        var size = 512;
+        var canvas = document.createElement("canvas");
+        canvas.width = size; canvas.height = size;
+        var ctx = canvas.getContext("2d");
+        var img = ctx.createImageData(size, size);
+        var channels = [
+          { base: 4, seed: 11 },
+          { base: 6, seed: 23 },
+          { base: 8, seed: 37 }
+        ].map(function (cfg) {
+          var rng = mulberry32(cfg.seed);
+          var octaves = [];
+          for (var o = 0; o < 4; o++) {
+            var cells = cfg.base << o;
+            var grid = new Float32Array(cells * cells);
+            for (var i = 0; i < grid.length; i++) grid[i] = rng();
+            octaves.push({ cells: cells, grid: grid, amp: Math.pow(0.55, o) });
+          }
+          return octaves;
+        });
+        function sampleChannel(octaves, u, v) {
+          var sum = 0, norm = 0;
+          for (var o = 0; o < octaves.length; o++) {
+            var oct = octaves[o], cells = oct.cells;
+            var fx = u * cells, fy = v * cells;
+            var ix = Math.floor(fx), iy = Math.floor(fy);
+            var tx = fx - ix, ty = fy - iy;
+            tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+            var x0 = ((ix % cells) + cells) % cells, x1 = (x0 + 1) % cells;
+            var y0 = ((iy % cells) + cells) % cells, y1 = (y0 + 1) % cells;
+            var a = oct.grid[y0 * cells + x0], b = oct.grid[y0 * cells + x1];
+            var c = oct.grid[y1 * cells + x0], d = oct.grid[y1 * cells + x1];
+            sum += oct.amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
+            norm += oct.amp;
+          }
+          return sum / norm;
+        }
+        for (var y = 0; y < size; y++) {
+          for (var x = 0; x < size; x++) {
+            var i = (y * size + x) * 4;
+            img.data[i] = sampleChannel(channels[0], x / size, y / size) * 255;
+            img.data[i + 1] = sampleChannel(channels[1], x / size, y / size) * 255;
+            img.data[i + 2] = sampleChannel(channels[2], x / size, y / size) * 255;
+            img.data[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return canvas;
+      }
+
+      /* ============================================================
+         Fragment Shader：全部水面计算收在这一个像素着色器里。
+         PixiJS Filter 与原生 WebGL2 共用同一份主体，只换头部声明。
+         ============================================================ */
+      var FRAG_BODY = [
+        "uniform sampler2D uControl;",
+        "uniform sampler2D uNoise;",
+        "uniform float uFlowTime;",
+        "uniform float uWaveTime;",
+        "uniform float uWaterLevel;",
+        "uniform float uSparkle;",
+        "uniform float uView;",
+        "uniform float uCoverX;",
+        "uniform float uCoverY;",
+        "uniform float uOffsetX;",
+        "uniform float uOffsetY;",
+        "",
+        "vec2 hash22(vec2 p) {",
+        "  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));",
+        "  return fract(sin(p) * 43758.5453);",
+        "}",
+        "",
+        "/* Voronoi 焦散：种子点缓慢游动，取最近两点距离差构成光网 */",
+        "float voronoiEdge(vec2 p, float t) {",
+        "  vec2 ip = floor(p);",
+        "  vec2 fp = fract(p);",
+        "  float f1 = 8.0;",
+        "  float f2 = 8.0;",
+        "  for (int j = -1; j <= 1; j++) {",
+        "    for (int i = -1; i <= 1; i++) {",
+        "      vec2 g = vec2(float(i), float(j));",
+        "      vec2 o = hash22(ip + g);",
+        "      o = 0.5 + 0.38 * sin(t + 6.2831 * o);",
+        "      vec2 r = g + o - fp;",
+        "      float d = dot(r, r);",
+        "      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }",
+        "    }",
+        "  }",
+        "  return sqrt(f2) - sqrt(f1);",
+        "}",
+        "",
+        "/* 单档流速的花纹：档内整体平移，永不拉伸变形 */",
+        "float flowPattern(float tier, float along, float across) {",
+        "  float speed = pow(1.55, tier - 4.0);",
+        "  float a = texture(uNoise, vec2(along * 1.6 - uFlowTime * 0.22 * speed, across * 2.6)).b;",
+        "  float b = texture(uNoise, vec2(along * 3.2 - uFlowTime * 0.44 * speed, across * 5.2 + 0.37)).r;",
+        "  return smoothstep(0.56, 0.78, a * 0.62 + b * 0.38);",
+        "}",
+        "",
+        "void main() {",
+        "  vec2 uv = (vTextureCoord - 0.5) * vec2(uCoverX, uCoverY) + 0.5 + vec2(uOffsetX, uOffsetY);",
+        "  vec4 ctrl = texture(uControl, uv);",
+        "  float along = ctrl.r;",
+        "  float across = ctrl.g;",
+        "  float depthRaw = ctrl.b;",
+        "  float shore = ctrl.a;",
+        "  vec3 bedDry = texture(uBed, uv).rgb;",
+        "",
+        "  if (uView > 0.5 && uView < 1.5) { finalColor = vec4(bedDry, 1.0); return; }",
+        "  if (uView > 1.5 && uView < 2.5) {",
+        "    vec3 water = mix(vec3(0.65, 0.88, 0.92), vec3(0.02, 0.25, 0.55), pow(depthRaw, 0.7));",
+        "    float f = fract(depthRaw * 8.0);",
+        "    float contour = 1.0 - smoothstep(0.0, 0.09, min(f, 1.0 - f));",
+        "    water += contour * 0.10;",
+        "    vec3 c = mix(vec3(0.15, 0.18, 0.16), water, step(0.004, depthRaw));",
+        "    finalColor = vec4(c, 1.0); return;",
+        "  }",
+        "  if (uView > 2.5 && uView < 3.5) {",
+        "    vec3 c = vec3(along, across, 0.30);",
+        "    float fa = fract(along * 4.0);",
+        "    float fb = fract(across * 4.0);",
+        "    float grid = 1.0 - smoothstep(0.0, 0.06, min(min(fa, 1.0 - fa), min(fb, 1.0 - fb)));",
+        "    c *= 1.0 - grid * 0.35;",
+        "    c = mix(bedDry * 0.32, c, step(0.004, depthRaw));",
+        "    finalColor = vec4(c, 1.0); return;",
+        "  }",
+        "  if (uView > 3.5) {",
+        "    vec3 c = mix(vec3(0.10, 0.30, 0.42), vec3(0.55, 0.82, 0.86), shore);",
+        "    float foamBand = 1.0 - smoothstep(0.0, 0.16, shore);",
+        "    c = mix(c, vec3(1.0), foamBand);",
+        "    c = mix(vec3(0.15, 0.18, 0.16), c, step(0.004, depthRaw));",
+        "    finalColor = vec4(c, 1.0); return;",
+        "  }",
+        "",
+        "  /* 水位缩放水深；水位降低时浅滩先露出来 */",
+        "  float depth = clamp(depthRaw * uWaterLevel, 0.0, 1.0);",
+        "  float waterMask = smoothstep(0.015, 0.075, depth);",
+        "  float edgeMask = smoothstep(0.004, 0.025, depth);",
+        "  vec3 col = bedDry;",
+        "  if (edgeMask > 0.001) {",
+        "",
+        "  /* 双层噪声叠加算法线倾斜，折射偏移河床采样点 */",
+        "  vec4 n1 = texture(uNoise, uv * vec2(5.0, 2.8125) + vec2(-uWaveTime * 0.055, uWaveTime * 0.034));",
+        "  vec4 n2 = texture(uNoise, uv * vec2(10.0, 5.625) + vec2(uWaveTime * 0.082, -uWaveTime * 0.061));",
+        "  vec2 slope = (n1.rg - 0.5) * 1.35 + (n2.rg - 0.5) * 1.05;",
+        "  vec2 refractUv = uv + slope * vec2(0.0062, 0.011) * waterMask * (0.4 + 0.6 * depth);",
+        "  vec3 bed = texture(uBed, refractUv).rgb;",
+        "",
+        "  /* 水底焦散光网，浅水区最明显 */",
+        "  float edge = voronoiEdge(uv * vec2(34.0, 19.125) + slope * 1.6 + vec2(-uWaveTime * 0.55, uWaveTime * 0.12), uWaveTime * 1.5);",
+        "  float caustic = pow(1.0 - smoothstep(0.0, 0.20, edge), 2.2);",
+        "  bed += caustic * vec3(0.26, 0.28, 0.24) * (1.0 - depth * 0.7) * waterMask;",
+        "",
+        "  /* 水深着色：浅处透出河床，深处偏深蓝绿，透明度随水深 */",
+        "  vec3 waterCol = mix(mix(vec3(0.13, 0.70, 0.64), vec3(0.04, 0.50, 0.58), smoothstep(0.0, 0.5, depth)), vec3(0.02, 0.24, 0.42), smoothstep(0.45, 1.0, depth));",
+        "  float alpha = mix(0.30, 0.94, pow(depth, 0.55)) * waterMask;",
+        "  col = mix(bed, waterCol, alpha);",
+        "",
+        "  /* 天空倒影：水越深倒影越重，倾斜决定倒影明暗 */",
+        "  vec3 sky = mix(vec3(0.45, 0.72, 0.90), vec3(0.90, 0.96, 1.0), clamp(0.5 + slope.y * 1.2, 0.0, 1.0));",
+        "  float refl = (0.10 + 0.30 * depth) * waterMask * (0.7 + 0.6 * clamp(length(slope), 0.0, 1.0)) * (0.75 + 0.5 * n1.b);",
+        "  col = mix(col, sky, clamp(refl, 0.0, 0.6));",
+        "",
+        "  /* 9 档速度分档：流速由水深决定，档间交叉淡化 */",
+        "  float tierFloat = clamp(depthRaw * 1.18, 0.0, 1.0) * 8.0;",
+        "  float tier0 = floor(min(tierFloat, 7.999));",
+        "  float tierFrac = fract(tierFloat);",
+        "  float pattern = mix(",
+        "    flowPattern(tier0, along, across),",
+        "    flowPattern(tier0 + 1.0, along, across),",
+        "    smoothstep(0.25, 0.75, tierFrac));",
+        "  float flowFade = smoothstep(0.02, 0.24, shore) * waterMask;",
+        "  col += (pattern - 0.30) * flowFade * vec3(0.11, 0.18, 0.17);",
+        "",
+        "  /* 三层滑动波纹叠加，只取亮度峰值：阳光碎浪自行涌现、拉长、分裂、消失 */",
+        "  float s1 = texture(uNoise, vec2(along * 2.6 - uWaveTime * 0.50, across * 3.2 + uWaveTime * 0.11)).r;",
+        "  float s2 = texture(uNoise, vec2(along * 4.6 - uWaveTime * 0.92, across * 5.0 - uWaveTime * 0.19)).g;",
+        "  float s3 = texture(uNoise, vec2(along * 1.8 - uWaveTime * 0.30, across * 7.0 + uWaveTime * 0.15)).b;",
+        "  float prod = s1 * s2 * s3;",
+        "  float peak = pow(smoothstep(0.18, 0.32, prod), 2.0);",
+        "  float glint = pow(smoothstep(0.26, 0.38, prod), 2.0);",
+        "  col += (peak * 0.45 + glint * 0.80) * uSparkle * waterMask * (0.30 + 0.70 * depth) * vec3(1.0, 0.99, 0.93);",
+        "",
+        "  /* 岸线泡沫：沿岸线距离描高亮白边，噪声破碎 + 缓慢涨落，石块周围同样有 */",
+        "  float foamNoise = texture(uNoise, vec2(along * 9.0 - uFlowTime * 0.38, across * 7.0)).g;",
+        "  float pulse = sin(uWaveTime * 3.1 + along * 37.699) * 0.016;",
+        "  float foamBand = 1.0 - smoothstep(0.01, 0.20, shore + (foamNoise - 0.5) * 0.11 + pulse);",
+        "  float foam = foamBand * edgeMask * smoothstep(0.24, 0.55, foamNoise * 0.55 + foamBand * 0.62);",
+        "  col = mix(col, vec3(0.98, 0.99, 0.98), clamp(foam, 0.0, 1.0) * 0.95);",
+        "  float edgeLine = (1.0 - smoothstep(0.0, 0.045, shore)) * edgeMask;",
+        "  col = mix(col, vec3(0.97, 0.99, 0.98), edgeLine * 0.55);",
+        "  }",
+        "",
+        "  finalColor = vec4(col, 1.0);",
+        "}"
+      ].join("\n");
+
+      var PIXI_VERT = [
+        "in vec2 aPosition;",
+        "out vec2 vTextureCoord;",
+        "uniform vec4 uInputSize;",
+        "uniform vec4 uOutputFrame;",
+        "uniform vec4 uOutputTexture;",
+        "vec4 filterVertexPosition(void) {",
+        "  vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;",
+        "  position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;",
+        "  position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;",
+        "  return vec4(position, 0.0, 1.0);",
+        "}",
+        "vec2 filterTextureCoord(void) {",
+        "  return aPosition * (uOutputFrame.zw * uInputSize.zw);",
+        "}",
+        "void main(void) {",
+        "  gl_Position = filterVertexPosition();",
+        "  vTextureCoord = filterTextureCoord();",
+        "}"
+      ].join("\n");
+
+      var NATIVE_VERT = [
+        "#version 300 es",
+        "in vec2 aPosition;",
+        "out vec2 vTextureCoord;",
+        "void main() {",
+        "  vTextureCoord = aPosition * 0.5 + 0.5;",
+        "  gl_Position = vec4(aPosition, 0.0, 1.0);",
+        "}"
+      ].join("\n");
+
+      /* ---------------- 状态与 UI ---------------- */
+      var state = {
+        view: 0,
+        flowSpeed: 1,
+        waterLevel: 1,
+        sparkle: 1,
+        paused: false,
+        lowRes: false,
+        reuse: false,
+        flowTime: 0,
+        waveTime: 0,
+        dirty: true
+      };
+      var VIEW_DESC = [
+        "成品：水深着色、天空倒影、沿河流动、折射、波光、焦散与岸线泡沫，在同一个 Shader 里合成。",
+        "干河床：静态底层。没有水时只是草地、沙岸、砂石与石块——水体全部由程序实时算出，不用序列帧。",
+        "水深图（B 通道）：越深越蓝，控制透明度、颜色、倒影强度与流速档位；石块处水深为 0。",
+        "沿河坐标（R = 顺流方向，G = 横跨河道）：花纹在这套坐标里采样，河道拐弯时自动跟随转向，不冲出河岸。",
+        "岸线图（A 通道）：到河岸或石块边缘的距离。白色带就是泡沫描边的位置，石块周围同样有一圈。"
+      ];
+      var $ = function (id) { return document.getElementById(id); };
+      $("viewDesc").textContent = VIEW_DESC[0];
+
+      document.querySelectorAll(".views button").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state.view = Number(btn.dataset.view);
+          document.querySelectorAll(".views button").forEach(function (b) {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          $("viewDesc").textContent = VIEW_DESC[state.view];
+          state.dirty = true;
+        });
+      });
+      function bindSlider(id, outId, key) {
+        $(id).addEventListener("input", function (e) {
+          state[key] = Number(e.target.value);
+          $(outId).textContent = state[key].toFixed(2) + "×";
+          state.dirty = true;
+        });
+      }
+      bindSlider("flowRange", "flowOut", "flowSpeed");
+      bindSlider("levelRange", "levelOut", "waterLevel");
+      bindSlider("sparkleRange", "sparkleOut", "sparkle");
+
+      $("pauseBtn").addEventListener("click", function () {
+        state.paused = !state.paused;
+        this.textContent = state.paused ? "继续" : "暂停";
+        this.setAttribute("aria-pressed", state.paused ? "true" : "false");
+        state.dirty = true;
+      });
+      $("lowResBtn").addEventListener("click", function () {
+        state.lowRes = !state.lowRes;
+        this.setAttribute("aria-pressed", state.lowRes ? "true" : "false");
+        if (renderer) renderer.resize();
+        state.dirty = true;
+      });
+      $("reuseBtn").addEventListener("click", function () {
+        state.reuse = !state.reuse;
+        this.setAttribute("aria-pressed", state.reuse ? "true" : "false");
+        state.dirty = true;
+      });
+
+      /* ---------------- 渲染器：PixiJS v8 壳，失败退原生 WebGL2 ---------------- */
+      var renderer = null;
+
+      /* 竖屏时把取景上移，让河流避开底部控制面板 */
+      function viewOffsetY() {
+        var aspect = window.innerWidth / window.innerHeight;
+        return -clamp(1.1 - aspect, 0, 0.5) * 0.48;
+      }
+
+      function loadPixi() {
+        return new Promise(function (resolve) {
+          if (window.PIXI) { resolve(true); return; }
+          var done = false;
+          var timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, 4000);
+          var script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js";
+          script.onload = function () {
+            if (!done) { done = true; clearTimeout(timer); resolve(!!window.PIXI); }
+          };
+          script.onerror = function () {
+            if (!done) { done = true; clearTimeout(timer); resolve(false); }
+          };
+          document.head.appendChild(script);
+        });
+      }
+
+      function freshCanvas() {
+        var old = $("scene");
+        var canvas = document.createElement("canvas");
+        canvas.id = "scene";
+        canvas.setAttribute("aria-label", old.getAttribute("aria-label"));
+        old.replaceWith(canvas);
+        return canvas;
+      }
+
+      async function initPixi(maps, noise) {
+        var canvas = $("scene");
+        var app = new PIXI.Application();
+        await app.init({
+          canvas: canvas,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          background: 0x79a85b,
+          antialias: false,
+          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          autoDensity: true,
+          preference: "webgl"
+        });
+        app.ticker.stop();
+
+        function makeSource(c, scaleMode, addressMode) {
+          return new PIXI.CanvasSource({ resource: c, scaleMode: scaleMode, addressMode: addressMode });
+        }
+        var bedSource = makeSource(maps.bed, "linear", "clamp-to-edge");
+        var ctrlSource = makeSource(maps.control, "nearest", "clamp-to-edge");
+        var noiseSource = makeSource(noise, "linear", "repeat");
+        var bedTexture = new PIXI.Texture({ source: bedSource });
+        var sprite = new PIXI.Sprite(bedTexture);
+        sprite.anchor.set(0.5);
+        app.stage.addChild(sprite);
+
+        var filter = new PIXI.Filter({
+          glProgram: new PIXI.GlProgram({
+            vertex: PIXI_VERT,
+            fragment: "in vec2 vTextureCoord;\nout vec4 finalColor;\nuniform sampler2D uTexture;\n#define uBed uTexture\n" + FRAG_BODY
+          }),
+          resources: {
+            waterUniforms: {
+              uFlowTime: { value: 0, type: "f32" },
+              uWaveTime: { value: 0, type: "f32" },
+              uWaterLevel: { value: 1, type: "f32" },
+              uSparkle: { value: 1, type: "f32" },
+              uView: { value: 0, type: "f32" },
+              uCoverX: { value: 1, type: "f32" },
+              uCoverY: { value: 1, type: "f32" },
+              uOffsetX: { value: 0, type: "f32" },
+              uOffsetY: { value: 0, type: "f32" }
+            },
+            uControl: ctrlSource,
+            uNoise: noiseSource
+          }
+        });
+        sprite.filters = [filter];
+
+        function resize() {
+          var w = window.innerWidth, h = window.innerHeight;
+          app.renderer.resolution = Math.min(window.devicePixelRatio || 1, 2);
+          app.renderer.resize(w, h);
+          var scale = Math.max(w / MAP_W, h / MAP_H);
+          sprite.scale.set(scale);
+          sprite.position.set(w / 2, h * (0.5 + viewOffsetY()));
+          filter.resolution = state.lowRes ? 0.35 : 1;
+          canvas.style.width = "100%";
+          canvas.style.height = "100%";
+        }
+        resize();
+        app.render();
+
+        return {
+          name: "PixiJS v8 · 自定义 Filter",
+          resize: resize,
+          draw: function () {
+            var group = filter.resources.waterUniforms;
+            var u = group.uniforms;
+            u.uFlowTime = state.flowTime;
+            u.uWaveTime = state.waveTime;
+            u.uWaterLevel = state.waterLevel;
+            u.uSparkle = state.sparkle;
+            u.uView = state.view;
+            u.uCoverX = 1;
+            u.uCoverY = 1;
+            u.uOffsetX = 0;
+            u.uOffsetY = 0;
+            /* 显式标记 uniform 组已更新，确保 time 每帧重新上传 */
+            if (typeof group.update === "function") group.update();
+            app.render();
+          }
+        };
+      }
+
+      function initNative(maps, noise) {
+        var canvas = freshCanvas();
+        var gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+        if (!gl) throw new Error("当前浏览器不支持 WebGL2，无法运行水面 Shader。");
+
+        function compile(type, src) {
+          var shader = gl.createShader(type);
+          gl.shaderSource(shader, src);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            throw new Error("Shader 编译失败：" + gl.getShaderInfoLog(shader));
+          }
+          return shader;
+        }
+        var program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, NATIVE_VERT));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER,
+          "#version 300 es\nprecision highp float;\nin vec2 vTextureCoord;\nout vec4 finalColor;\nuniform sampler2D uBed;\n" + FRAG_BODY));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          throw new Error("Shader 链接失败：" + gl.getProgramInfoLog(program));
+        }
+        gl.useProgram(program);
+
+        var quad = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        var aPos = gl.getAttribLocation(program, "aPosition");
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        function makeTexture(source, filterMode, wrapMode, unit, uniformName) {
+          var tex = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filterMode);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filterMode);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapMode);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapMode);
+          gl.uniform1i(gl.getUniformLocation(program, uniformName), unit);
+          return tex;
+        }
+        /* 控制图用 NEAREST，避免沿河坐标在周期接缝处插值出错误值 */
+        makeTexture(maps.bed, gl.LINEAR, gl.CLAMP_TO_EDGE, 0, "uBed");
+        makeTexture(maps.control, gl.NEAREST, gl.CLAMP_TO_EDGE, 1, "uControl");
+        makeTexture(noise, gl.LINEAR, gl.REPEAT, 2, "uNoise");
+
+        var loc = {};
+        ["uFlowTime", "uWaveTime", "uWaterLevel", "uSparkle", "uView", "uCoverX", "uCoverY", "uOffsetX", "uOffsetY"].forEach(function (name) {
+          loc[name] = gl.getUniformLocation(program, name);
+        });
+
+        function resize() {
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          var scale = state.lowRes ? 0.35 : 1;
+          canvas.width = Math.max(2, Math.round(window.innerWidth * dpr * scale));
+          canvas.height = Math.max(2, Math.round(window.innerHeight * dpr * scale));
+          gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        resize();
+
+        return {
+          name: "原生 WebGL2 · 同一份 Shader",
+          resize: resize,
+          draw: function () {
+            var screenAspect = window.innerWidth / window.innerHeight;
+            var mapAspect = MAP_W / MAP_H;
+            var coverX = screenAspect > mapAspect ? 1 : screenAspect / mapAspect;
+            var coverY = screenAspect > mapAspect ? mapAspect / screenAspect : 1;
+            gl.uniform1f(loc.uFlowTime, state.flowTime);
+            gl.uniform1f(loc.uWaveTime, state.waveTime);
+            gl.uniform1f(loc.uWaterLevel, state.waterLevel);
+            gl.uniform1f(loc.uSparkle, state.sparkle);
+            gl.uniform1f(loc.uView, state.view);
+            gl.uniform1f(loc.uCoverX, coverX);
+            gl.uniform1f(loc.uCoverY, coverY);
+            gl.uniform1f(loc.uOffsetX, 0);
+            gl.uniform1f(loc.uOffsetY, viewOffsetY());
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+          }
+        };
+      }
+
+      /* ---------------- 主循环 ---------------- */
+      var lastTime = performance.now();
+      var frameCount = 0, fpsFrames = 0, waterFrames = 0, fpsTimer = 0;
+
+      function loop(now) {
+        requestAnimationFrame(loop);
+        var dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+        frameCount++;
+        fpsFrames++;
+        fpsTimer += dt;
+        if (fpsTimer >= 0.5) {
+          var fps = Math.round(fpsFrames / fpsTimer);
+          var waterHz = Math.round(waterFrames / fpsTimer);
+          $("fpsInfo").textContent = fps + " fps · 水面 " + waterHz + " Hz" +
+            (state.lowRes ? " · 0.35×" : "");
+          fpsFrames = 0; waterFrames = 0; fpsTimer = 0;
+        }
+        if (!state.paused) {
+          state.flowTime += dt * state.flowSpeed;
+          state.waveTime += dt;
+        }
+        /* 隔帧复用：跳过这一帧的水面计算，画面直接沿用上一帧结果 */
+        var skip = state.reuse && frameCount % 2 === 1 && !state.dirty;
+        if (state.paused && !state.dirty) skip = true;
+        if (!skip && renderer) {
+          renderer.draw();
+          waterFrames++;
+          state.dirty = false;
+        }
+      }
+
+      window.addEventListener("resize", function () {
+        if (renderer) renderer.resize();
+        state.dirty = true;
+      });
+
+      /* ---------------- 启动 ---------------- */
+      (async function start() {
+        var pixiPromise = loadPixi();
+        /* 让加载提示先画出来，再做同步的贴图生成 */
+        await new Promise(function (r) { setTimeout(r, 30); });
+        var maps = generateMaps();
+        var noise = generateNoise();
+        try {
+          var hasPixi = await pixiPromise;
+          if (hasPixi) {
+            try {
+              renderer = await initPixi(maps, noise);
+            } catch (pixiErr) {
+              renderer = initNative(maps, noise);
+            }
+          } else {
+            renderer = initNative(maps, noise);
+          }
+          $("rendererInfo").textContent = renderer.name;
+          $("loading").hidden = true;
+          state.dirty = true;
+          requestAnimationFrame(loop);
+        } catch (err) {
+          $("loading").hidden = true;
+          $("errorText").textContent = err.message || String(err);
+          $("errorBox").hidden = false;
+          $("rendererInfo").textContent = "渲染器启动失败";
+        }
+      })();
+    </script>
+  </body>
+</html>
